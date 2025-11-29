@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Race Scene Controls Fixed</title>
+    <style>
+        /* CSS */
+        body { margin: 0; overflow: hidden; background-color: #87ceeb; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    
+    <script>
+        // --- SCENE SETUP ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setClearColor(0x87ceeb);
+        document.body.appendChild(renderer.domElement);
+
+        camera.position.set(0, 1.5, 5); 
+        camera.rotation.x = -0.1;
+
+        // --- LIGHTING ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(5, 10, 7.5);
+        scene.add(dirLight);
+
+        // --- ROAD GEOMETRY ---
+        const roadWidth = 4;
+        const roadLength = 100; 
+        
+        // 1. Main Grey Road
+        const roadGeometry = new THREE.PlaneGeometry(roadWidth, roadLength, 1, roadLength * 10);
+        const roadMaterial = new THREE.MeshLambertMaterial({ color: 0x444444, side: THREE.DoubleSide });
+        const road = new THREE.Mesh(roadGeometry, roadMaterial);
+        road.rotation.x = -Math.PI / 2;
+        road.position.y = 0;
+        scene.add(road);
+
+        // 2. White Center Line (Group of thin boxes)
+        const centerLineGroup = new THREE.Group();
+        const lineGeometry = new THREE.BoxGeometry(0.1, 0.01, 1);
+        const lineMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
+        const lineCount = 20;
+        for (let i = 0; i < lineCount; i++) {
+            const line = new THREE.Mesh(lineGeometry, lineMaterial);
+            line.position.set(0, 0.01, i * -4 + 2);
+            centerLineGroup.add(line);
+        }
+        scene.add(centerLineGroup);
+
+
+        // 3. Red and White Striped Edges
+        const edgeWidth = 0.2;
+        const edgeHeight = 0.5;
+        const redMaterial = new THREE.MeshLambertMaterial({ color: 0xff0000 });
+        const whiteMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
+        const stripeGeometry = new THREE.BoxGeometry(edgeWidth, edgeHeight, 1);
+        const stripeGap = 1;
+        const stripeCount = roadLength / stripeGap;
+        const leftEdgeGroup = new THREE.Group();
+        const rightEdgeGroup = new THREE.Group();
+        
+        for (let i = 0; i < stripeCount; i++) {
+            const material = (i % 2 === 0) ? redMaterial : whiteMaterial;
+            
+            const leftStripe = new THREE.Mesh(stripeGeometry, material);
+            leftStripe.position.set(-roadWidth / 2 - edgeWidth / 2, edgeHeight / 2, -roadLength / 2 + i * stripeGap);
+            leftEdgeGroup.add(leftStripe);
+
+            const rightStripe = new THREE.Mesh(stripeGeometry, material);
+            rightStripe.position.set(roadWidth / 2 + edgeWidth / 2, edgeHeight / 2, -roadLength / 2 + i * stripeGap);
+            rightEdgeGroup.add(rightStripe);
+        }
+        scene.add(leftEdgeGroup);
+        scene.add(rightEdgeGroup);
+
+        // --- ENVIRONMENT (DYNAMIC BUILDINGS AND LIGHTS) ---
+        const buildingColors = [0x5f6e80, 0x8aa8c4, 0xb8cfd8, 0x93a4b1]; 
+        const sideObjects = []; 
+
+        function createSideItem(isBuilding, xPos, zPos) {
+            let item;
+            
+            if (isBuilding) {
+                const height = Math.random() * 8 + 4;
+                const buildingWidth = Math.random() * 2 + 3;
+                const color = buildingColors[Math.floor(Math.random() * buildingColors.length)];
+                const buildingGeometry = new THREE.BoxGeometry(buildingWidth, height, 2);
+                const buildingMaterial = new THREE.MeshLambertMaterial({ color: color });
+                item = new THREE.Mesh(buildingGeometry, buildingMaterial);
+                item.position.set(xPos, height / 2, zPos);
+
+            } else {
+                // Street Light Pole
+                const poleGeometry = new THREE.CylinderGeometry(0.08, 0.08, 6, 8);
+                const poleMaterial = new THREE.MeshLambertMaterial({ color: 0x333333 });
+                item = new THREE.Mesh(poleGeometry, poleMaterial);
+                item.position.set(xPos, 3, zPos);
+
+                // Light Source
+                const lightBulb = new THREE.PointLight(0xffffee, 0.5, 10);
+                lightBulb.position.set(xPos, 5.5, zPos);
+                scene.add(lightBulb);
+            }
+            scene.add(item);
+            return item;
+        }
+
+        const maxZ = 10;
+        const minZ = -100;
+        let lastZ = -30;
+        
+        while (lastZ > minZ) {
+            const gap = Math.random() * 5 + 7;
+            lastZ -= gap;
+            
+            const isBuilding = Math.random() > 0.3; 
+            const buildingOffset = roadWidth / 2 + 3 + Math.random() * 2;
+            
+            sideObjects.push(createSideItem(isBuilding, -buildingOffset, lastZ));
+            sideObjects.push(createSideItem(isBuilding, buildingOffset, lastZ));
+        }
+
+
+        // --- CAR MODEL LOADING ---
+        let car;
+        const loader = new THREE.GLTFLoader();
+        const carModelURL = 'https://threejs.org/examples/models/gltf/ferrari_testarossa/scene.gltf';
+
+        loader.load(carModelURL, function (gltf) {
+            car = gltf.scene;
+            car.scale.set(0.005, 0.005, 0.005); 
+            car.position.set(0, 0.3, 0); 
+            car.rotation.y = Math.PI; 
+            scene.add(car);
+            console.log("Car model loaded successfully!");
+
+        }, undefined, function (error) {
+            console.error('Error loading car model:', error);
+            // FALLBACK: If car fails to load, add a simple box
+            const fallbackGeometry = new THREE.BoxGeometry(1, 0.5, 2);
+            const fallbackMaterial = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+            car = new THREE.Mesh(fallbackGeometry, fallbackMaterial);
+            car.position.set(0, 0.25, 0);
+            scene.add(car);
+        });
+
+        // --- ANIMATION/GAME LOOP ---
+        let speed = 0.2; 
+        const environmentGroup = new THREE.Group().add(road, centerLineGroup, leftEdgeGroup, rightEdgeGroup);
+        scene.add(environmentGroup);
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Scroll the Environment
+            environmentGroup.position.z += speed;
+            if (environmentGroup.position.z > 4) {
+                environmentGroup.position.z = 0; 
+            }
+            
+            for (let i = 0; i < sideObjects.length; i++) {
+                const obj = sideObjects[i];
+                obj.position.z += speed;
+
+                if (obj.position.z > maxZ) {
+                    obj.position.z = minZ; 
+                    // Reset object color/height for variety
+                    if (obj.geometry.type === 'BoxGeometry') {
+                        obj.material.color.set(buildingColors[Math.floor(Math.random() * buildingColors.length)]);
+                    }
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // --- CONTROLS FIX (Key Press Handling) ---
+        window.addEventListener('keydown', (event) => {
+            // *** IMPORTANT CHECK: Ensure the car object exists before trying to move it ***
+            if (!car) {
+                console.log("Car object not yet ready for controls.");
+                return;
+            }
+            
+            const moveStep = 0.3; // Increased step for visible movement
+            const maxOffset = roadWidth / 2 - 0.5; // Boundary limit
+
+            switch (event.key) {
+                case 'ArrowLeft':
+                case 'a':
+                    // Move left (decrease X position)
+                    car.position.x = Math.max(-maxOffset, car.position.x - moveStep);
+                    break;
+                case 'ArrowRight':
+                case 'd':
+                    // Move right (increase X position)
+                    car.position.x = Math.min(maxOffset, car.position.x + moveStep);
+                    break;
+                case 'ArrowUp':
+                case 'w':
+                    speed = Math.min(0.5, speed + 0.02); // Accelerate
+                    break;
+                case 'ArrowDown':
+                case 's':
+                    speed = Math.max(0.05, speed - 0.02); // Brake
+                    break;
+            }
+        });
+        
+        // --- WINDOW RESIZE HANDLING ---
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+    </script>
+</body>
+</html>
